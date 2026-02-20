@@ -1,0 +1,605 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Hangman Canvas</title>
+  <style>
+    :root {
+      --bg: #1a222d;
+      --panel: #232e3c;
+      --text: #ecf2f8;
+      --muted: #aab7c6;
+      --good: #58c97d;
+      --bad: #e65f5f;
+      --accent: #4daeff;
+      --button: #344254;
+      --button-hover: #42546a;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      background: radial-gradient(circle at top, #243041 0%, #131a22 65%, #0f151c 100%);
+      font-family: "Trebuchet MS", "Segoe UI", sans-serif;
+      color: var(--text);
+    }
+
+    .wrap {
+      padding: 12px;
+    }
+
+    canvas {
+      width: min(980px, 96vw);
+      height: auto;
+      max-height: 94vh;
+      border: 1px solid #304153;
+      border-radius: 12px;
+      background: var(--bg);
+      display: block;
+    }
+
+    .hint {
+      margin-top: 10px;
+      text-align: center;
+      color: #b8c5d3;
+      font-size: 11px;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <canvas id="game" width="980" height="650"></canvas>
+    <div class="hint">Type letters or click letter tiles</div>
+  </div>
+
+  <script>
+    const WORDS = [["animal","elephant"],["animal","giraffe"],["animal","kangaroo"],["animal","penguin"],["animal","rhinoceros"],["animal","butterfly"],["food","sandwich"],["food","strawberry"],["food","chocolate"],["food","pineapple"],["food","broccoli"],["food","avocado"],["fruit","watermelon"],["fruit","blueberry"],["fruit","raspberry"],["fruit","mango"],["fruit","coconut"],["fruit","pomegranate"],["sport","basketball"],["sport","volleyball"],["sport","swimming"],["sport","gymnastics"],["sport","tennis"],["sport","baseball"],["geography","australia"],["geography","brazil"],["geography","canada"],["geography","denmark"],["geography","egypt"],["geography","finland"],["object","notebook"],["object","umbrella"],["object","backpack"],["object","headphones"],["object","calculator"],["object","television"],["profession","engineer"],["profession","doctor"],["profession","teacher"],["profession","artist"],["profession","chef"],["profession","musician"],["adjective","beautiful"],["adjective","brilliant"],["adjective","wonderful"],["adjective","amazing"],["adjective","fantastic"],["adjective","exciting"],["geography","mountain"],["geography","beach"],["geography","forest"],["geography","desert"],["geography","island"],["geography","canyon"],["technology","computer"],["technology","smartphone"],["technology","internet"],["technology","software"],["technology","hardware"],["technology","robotics"],["science","biology"],["science","chemistry"],["science","physics"],["science","geology"],["science","astronomy"],["science","microscope"],["science","molecule"],["science","laboratory"],["science","gravity"],["science","experiment"],["music","guitar"],["music","piano"],["music","violin"],["music","trumpet"],["music","drummer"],["music","melody"],["music","harmony"],["music","rhythm"],["music","orchestra"],["music","symphony"],["vehicle","airplane"],["vehicle","helicopter"],["vehicle","bicycle"],["vehicle","motorcycle"],["vehicle","submarine"],["vehicle","scooter"],["vehicle","tractor"],["vehicle","ambulance"],["vehicle","spaceship"],["vehicle","locomotive"],["weather","sunshine"],["weather","thunderstorm"],["weather","lightning"],["weather","rainfall"],["weather","snowflake"],["weather","hurricane"],["weather","tornado"],["weather","blizzard"],["weather","forecast"],["weather","temperature"],["space","galaxy"],["space","planet"],["space","asteroid"],["space","comet"],["space","satellite"],["space","telescope"],["space","nebula"],["space","meteorite"],["space","orbit"],["space","cosmos"],["history","pyramid"],["history","empire"],["history","pharaoh"],["history","knighthood"],["history","renaissance"],["history","artifact"],["history","chronicle"],["history","monument"],["history","civilization"],["history","archaeology"],["nature","waterfall"],["nature","meadow"],["nature","volcano"],["nature","riverbank"],["nature","thunder"],["nature","wildlife"],["nature","rainforest"],["nature","glacier"],["nature","savanna"],["nature","valley"],["household","refrigerator"],["household","microwave"],["household","bookshelf"],["household","cushion"],["household","blanket"],["household","toothbrush"],["household","wardrobe"],["household","dishwasher"],["household","lampstand"],["household","doormat"],["school","homework"],["school","classroom"],["school","blackboard"],["school","backpack"],["school","notebook"],["school","calculator"],["school","graduation"],["school","principal"],["school","scholarship"],["school","timetable"]];
+
+    const SCREEN_WIDTH = 980;
+    const SCREEN_HEIGHT = 650;
+    const MAX_WRONG_GUESSES = 8;
+
+    const COLORS = {
+      bg: "rgb(26,34,45)",
+      panel: "rgb(35,46,60)",
+      text: "rgb(236,242,248)",
+      muted: "rgb(170,183,198)",
+      good: "rgb(88,201,125)",
+      bad: "rgb(230,95,95)",
+      accent: "rgb(77,174,255)",
+      button: "rgb(52,66,84)",
+      buttonHover: "rgb(66,84,106)",
+      confetti: [
+        "rgb(255,99,132)",
+        "rgb(255,205,86)",
+        "rgb(75,192,192)",
+        "rgb(54,162,235)",
+        "rgb(153,102,255)",
+        "rgb(88,201,125)"
+      ]
+    };
+
+    const canvas = document.getElementById("game");
+    const ctx = canvas.getContext("2d");
+
+    const game = {
+      wins: 0,
+      losses: 0,
+      category: "",
+      word: "",
+      guessedLetters: new Set(),
+      wrongGuesses: 0,
+      status: "playing",
+      lastFeedback: "Type a letter key to guess.",
+      lastFeedbackColor: COLORS.muted,
+      confettiParticles: [],
+      wordPool: [],
+      mouseX: -1,
+      mouseY: -1,
+      buttons: {
+        reset: { x: 500, y: 510, w: 120, h: 42, label: "Reset" },
+        new: { x: 636, y: 510, w: 120, h: 42, label: "New" },
+        quit: { x: 772, y: 510, w: 120, h: 42, label: "Quit" }
+      },
+      letters: {
+        startX: 520,
+        titleY: 330,
+        gridY: 365,
+        size: 32,
+        gap: 8
+      },
+      winPlayAgainButton: { x: (SCREEN_WIDTH - 220) / 2, y: 332, w: 220, h: 52 },
+      confirmAction: null,
+      confirmButtons: {
+        yes: { x: (SCREEN_WIDTH - 260) / 2, y: 346, w: 120, h: 48, label: "Confirm" },
+        no: { x: (SCREEN_WIDTH - 260) / 2 + 140, y: 346, w: 120, h: 48, label: "Cancel" }
+      }
+    };
+
+    function refillWordPool() {
+      game.wordPool = WORDS.slice();
+      for (let i = game.wordPool.length - 1; i > 0; i -= 1) {
+        const j = Math.floor(Math.random() * (i + 1));
+        const tmp = game.wordPool[i];
+        game.wordPool[i] = game.wordPool[j];
+        game.wordPool[j] = tmp;
+      }
+    }
+
+    function getNextWord() {
+      if (game.wordPool.length === 0) refillWordPool();
+      return game.wordPool.pop();
+    }
+
+    function newRound() {
+      const [category, word] = getNextWord();
+      game.category = category;
+      game.word = word;
+      game.guessedLetters = new Set();
+      game.wrongGuesses = 0;
+      game.status = "playing";
+      game.lastFeedback = "Type a letter key to guess.";
+      game.lastFeedbackColor = COLORS.muted;
+      game.confettiParticles = [];
+    }
+
+    function startConfetti() {
+      game.confettiParticles = [];
+      for (let i = 0; i < 180; i += 1) {
+        game.confettiParticles.push({
+          x: rand(40, SCREEN_WIDTH - 40),
+          y: rand(-220, -10),
+          vx: rand(-70, 70),
+          vy: rand(80, 220),
+          size: Math.floor(rand(4, 10)),
+          color: COLORS.confetti[Math.floor(Math.random() * COLORS.confetti.length)]
+        });
+      }
+    }
+
+    function rand(min, max) {
+      return Math.random() * (max - min) + min;
+    }
+
+    function guessLetter(letter) {
+      if (game.status !== "playing") return;
+      if (game.guessedLetters.has(letter)) {
+        game.lastFeedback = `You already guessed '${letter.toUpperCase()}'.`;
+        game.lastFeedbackColor = COLORS.muted;
+        return;
+      }
+
+      game.guessedLetters.add(letter);
+      if (game.word.includes(letter)) {
+        game.lastFeedback = `Good guess: '${letter.toUpperCase()}' is in the word.`;
+        game.lastFeedbackColor = COLORS.good;
+
+        const won = [...game.word].every((ch) => game.guessedLetters.has(ch));
+        if (won) {
+          game.status = "won";
+          game.wins += 1;
+          game.lastFeedback = "You won!";
+          game.lastFeedbackColor = COLORS.good;
+          startConfetti();
+        }
+      } else {
+        game.wrongGuesses += 1;
+        game.lastFeedback = `Wrong guess: '${letter.toUpperCase()}'.`;
+        game.lastFeedbackColor = COLORS.bad;
+        if (game.wrongGuesses >= MAX_WRONG_GUESSES) {
+          game.status = "lost";
+          game.losses += 1;
+          game.lastFeedback = `Game over! The word was ${game.word.toUpperCase()}. Click New to play again.`;
+          game.lastFeedbackColor = COLORS.bad;
+        }
+      }
+    }
+
+    function pointInRect(x, y, rect) {
+      return x >= rect.x && x <= rect.x + rect.w && y >= rect.y && y <= rect.y + rect.h;
+    }
+
+    function handleButtonClick(x, y) {
+      if (pointInRect(x, y, game.buttons.reset)) {
+        game.confirmAction = "reset_all";
+        return true;
+      }
+      if (pointInRect(x, y, game.buttons.new)) {
+        game.confirmAction = "new_word_loss";
+        return true;
+      }
+      if (pointInRect(x, y, game.buttons.quit)) {
+        game.status = "quit";
+        game.lastFeedback = "Session ended. Refresh page to play again.";
+        game.lastFeedbackColor = COLORS.muted;
+        return true;
+      }
+      return false;
+    }
+
+    function applyConfirmation() {
+      if (game.confirmAction === "reset_all") {
+        game.wins = 0;
+        game.losses = 0;
+        newRound();
+        game.lastFeedback = "All stats reset to 0.";
+        game.lastFeedbackColor = COLORS.muted;
+      } else if (game.confirmAction === "new_word_loss") {
+        game.losses += 1;
+        newRound();
+        game.lastFeedback = "New word started. +1 loss applied.";
+        game.lastFeedbackColor = COLORS.bad;
+      }
+      game.confirmAction = null;
+    }
+
+    function handleConfirmationClick(x, y) {
+      if (pointInRect(x, y, game.confirmButtons.yes)) {
+        applyConfirmation();
+        return true;
+      }
+      if (pointInRect(x, y, game.confirmButtons.no)) {
+        game.confirmAction = null;
+        game.lastFeedback = "Action canceled.";
+        game.lastFeedbackColor = COLORS.muted;
+        return true;
+      }
+      return true;
+    }
+
+    function handleLetterClick(x, y) {
+      const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+      for (let i = 0; i < alphabet.length; i += 1) {
+        const row = Math.floor(i / 9);
+        const col = i % 9;
+        const rx = game.letters.startX + col * (game.letters.size + game.letters.gap);
+        const ry = game.letters.gridY + row * (game.letters.size + game.letters.gap);
+        const rect = { x: rx, y: ry, w: game.letters.size, h: game.letters.size };
+        if (pointInRect(x, y, rect)) {
+          guessLetter(alphabet[i].toLowerCase());
+          return true;
+        }
+      }
+      return false;
+    }
+
+    function update(dt) {
+      if (game.status !== "won") return;
+      const gravity = 250;
+      for (const p of game.confettiParticles) {
+        p.vy += gravity * dt;
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        if (p.y > SCREEN_HEIGHT + 20) {
+          p.y = rand(-220, -10);
+          p.x = rand(40, SCREEN_WIDTH - 40);
+          p.vx = rand(-70, 70);
+          p.vy = rand(80, 220);
+        }
+      }
+    }
+
+    function drawRoundedRect(x, y, w, h, r) {
+      ctx.beginPath();
+      ctx.moveTo(x + r, y);
+      ctx.lineTo(x + w - r, y);
+      ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+      ctx.lineTo(x + w, y + h - r);
+      ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+      ctx.lineTo(x + r, y + h);
+      ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+      ctx.lineTo(x, y + r);
+      ctx.quadraticCurveTo(x, y, x + r, y);
+      ctx.closePath();
+    }
+
+    function fillRoundedRect(x, y, w, h, r, color) {
+      drawRoundedRect(x, y, w, h, r);
+      ctx.fillStyle = color;
+      ctx.fill();
+    }
+
+    function strokeRoundedRect(x, y, w, h, r, color, width = 1) {
+      drawRoundedRect(x, y, w, h, r);
+      ctx.lineWidth = width;
+      ctx.strokeStyle = color;
+      ctx.stroke();
+    }
+
+    function drawText(text, x, y, size, color, align = "left") {
+      ctx.fillStyle = color;
+      ctx.font = `${size}px sans-serif`;
+      ctx.textAlign = align;
+      ctx.textBaseline = "top";
+      ctx.fillText(text, x, y);
+    }
+
+    function drawPanel() {
+      fillRoundedRect(20, 20, SCREEN_WIDTH - 40, SCREEN_HEIGHT - 40, 16, COLORS.panel);
+    }
+
+    function drawHangman() {
+      const x0 = 120;
+      const y0 = 510;
+      const beamLen = 210;
+      const ropeDrop = 58;
+
+      ctx.strokeStyle = COLORS.text;
+      ctx.lineWidth = 8;
+      ctx.beginPath();
+      ctx.moveTo(x0 - 40, y0);
+      ctx.lineTo(x0 + 120, y0);
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(x0, y0 - 320);
+      ctx.moveTo(x0, y0 - 320);
+      ctx.lineTo(x0 + beamLen, y0 - 320);
+      ctx.stroke();
+
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(x0 + beamLen, y0 - 320);
+      ctx.lineTo(x0 + beamLen, y0 - 320 + ropeDrop);
+      ctx.stroke();
+
+      const ax = x0 + beamLen;
+      const ay = y0 - 320 + ropeDrop;
+
+      if (game.wrongGuesses >= 1) {
+        ctx.beginPath();
+        ctx.lineWidth = 4;
+        ctx.strokeStyle = COLORS.text;
+        ctx.arc(ax, ay + 35, 35, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      if (game.wrongGuesses >= 2) {
+        ctx.beginPath();
+        ctx.lineWidth = 5;
+        ctx.strokeStyle = COLORS.text;
+        ctx.moveTo(ax, ay + 70);
+        ctx.lineTo(ax, ay + 185);
+        ctx.stroke();
+      }
+      if (game.wrongGuesses >= 3) {
+        ctx.beginPath();
+        ctx.lineWidth = 5;
+        ctx.strokeStyle = COLORS.text;
+        ctx.moveTo(ax, ay + 100);
+        ctx.lineTo(ax - 50, ay + 145);
+        ctx.stroke();
+      }
+      if (game.wrongGuesses >= 4) {
+        ctx.beginPath();
+        ctx.lineWidth = 5;
+        ctx.strokeStyle = COLORS.text;
+        ctx.moveTo(ax, ay + 100);
+        ctx.lineTo(ax + 50, ay + 145);
+        ctx.stroke();
+      }
+      if (game.wrongGuesses >= 5) {
+        ctx.beginPath();
+        ctx.lineWidth = 5;
+        ctx.strokeStyle = COLORS.text;
+        ctx.moveTo(ax, ay + 185);
+        ctx.lineTo(ax - 45, ay + 250);
+        ctx.stroke();
+      }
+      if (game.wrongGuesses >= 6) {
+        ctx.beginPath();
+        ctx.lineWidth = 5;
+        ctx.strokeStyle = COLORS.text;
+        ctx.moveTo(ax, ay + 185);
+        ctx.lineTo(ax + 45, ay + 250);
+        ctx.stroke();
+      }
+      if (game.wrongGuesses >= 7) {
+        ctx.fillStyle = COLORS.bad;
+        ctx.beginPath();
+        ctx.arc(ax - 12, ay + 30, 3, 0, Math.PI * 2);
+        ctx.arc(ax + 12, ay + 30, 3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      if (game.wrongGuesses >= 8) {
+        ctx.beginPath();
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = COLORS.bad;
+        ctx.moveTo(ax - 14, ay + 52);
+        ctx.lineTo(ax + 14, ay + 52);
+        ctx.stroke();
+      }
+    }
+
+    function displayWord() {
+      return [...game.word].map((ch) => (game.guessedLetters.has(ch) ? ch.toUpperCase() : "_")).join(" ");
+    }
+
+    function drawUsedLetters() {
+      const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+      drawText("LETTERS", game.letters.startX, game.letters.titleY, 32, COLORS.text);
+
+      for (let i = 0; i < alphabet.length; i += 1) {
+        const row = Math.floor(i / 9);
+        const col = i % 9;
+        const x = game.letters.startX + col * (game.letters.size + game.letters.gap);
+        const y = game.letters.gridY + row * (game.letters.size + game.letters.gap);
+        const lower = alphabet[i].toLowerCase();
+
+        let border = COLORS.accent;
+        let text = COLORS.text;
+        if (game.guessedLetters.has(lower) && game.word.includes(lower)) {
+          border = COLORS.good;
+          text = COLORS.good;
+        } else if (game.guessedLetters.has(lower)) {
+          border = COLORS.bad;
+          text = COLORS.bad;
+        }
+
+        strokeRoundedRect(x, y, game.letters.size, game.letters.size, 5, border, 2);
+        drawText(alphabet[i], x + game.letters.size / 2, y + 6, 24, text, "center");
+      }
+    }
+
+    function drawButtons() {
+      if (game.status === "won") return;
+
+      for (const key of Object.keys(game.buttons)) {
+        const b = game.buttons[key];
+        const hover = pointInRect(game.mouseX, game.mouseY, b);
+        fillRoundedRect(b.x, b.y, b.w, b.h, 8, hover ? COLORS.buttonHover : COLORS.button);
+        strokeRoundedRect(b.x, b.y, b.w, b.h, 8, COLORS.accent, 2);
+        drawText(b.label, b.x + b.w / 2, b.y + 11, 22, COLORS.text, "center");
+      }
+    }
+
+    function drawConfetti() {
+      if (game.status !== "won") return;
+      for (const p of game.confettiParticles) {
+        ctx.fillStyle = p.color;
+        fillRoundedRect(p.x, p.y, p.size, p.size, 2, p.color);
+      }
+    }
+
+    function drawWinDialog() {
+      if (game.status !== "won") return;
+
+      ctx.fillStyle = "rgba(0,0,0,0.47)";
+      ctx.fillRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
+
+      const dialog = { x: (SCREEN_WIDTH - 460) / 2, y: 190, w: 460, h: 240 };
+      fillRoundedRect(dialog.x, dialog.y, dialog.w, dialog.h, 14, COLORS.panel);
+      strokeRoundedRect(dialog.x, dialog.y, dialog.w, dialog.h, 14, COLORS.accent, 3);
+
+      drawText("YOU WIN", dialog.x + dialog.w / 2, dialog.y + 42, 64, COLORS.good, "center");
+
+      const b = game.winPlayAgainButton;
+      const hover = pointInRect(game.mouseX, game.mouseY, b);
+      fillRoundedRect(b.x, b.y, b.w, b.h, 10, hover ? COLORS.buttonHover : COLORS.button);
+      strokeRoundedRect(b.x, b.y, b.w, b.h, 10, COLORS.good, 2);
+      drawText("Play Again?", b.x + b.w / 2, b.y + 13, 32, COLORS.text, "center");
+    }
+
+    function drawConfirmationDialog() {
+      if (!game.confirmAction) return;
+
+      ctx.fillStyle = "rgba(0,0,0,0.58)";
+      ctx.fillRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
+
+      const dialog = { x: (SCREEN_WIDTH - 560) / 2, y: 200, w: 560, h: 230 };
+      fillRoundedRect(dialog.x, dialog.y, dialog.w, dialog.h, 14, COLORS.panel);
+      strokeRoundedRect(dialog.x, dialog.y, dialog.w, dialog.h, 14, COLORS.accent, 3);
+
+      const title = game.confirmAction === "new_word_loss" ? "Start New Word?" : "Reset All Stats?";
+      const message = game.confirmAction === "new_word_loss"
+        ? "This will add 1 loss to your score."
+        : "This will reset wins and losses to 0.";
+
+      drawText(title, dialog.x + dialog.w / 2, dialog.y + 46, 42, COLORS.text, "center");
+      drawText(message, dialog.x + dialog.w / 2, dialog.y + 104, 26, COLORS.muted, "center");
+
+      const yes = game.confirmButtons.yes;
+      const no = game.confirmButtons.no;
+      const yesHover = pointInRect(game.mouseX, game.mouseY, yes);
+      const noHover = pointInRect(game.mouseX, game.mouseY, no);
+
+      fillRoundedRect(yes.x, yes.y, yes.w, yes.h, 10, yesHover ? COLORS.buttonHover : COLORS.button);
+      strokeRoundedRect(yes.x, yes.y, yes.w, yes.h, 10, COLORS.good, 2);
+      drawText(yes.label, yes.x + yes.w / 2, yes.y + 12, 26, COLORS.text, "center");
+
+      fillRoundedRect(no.x, no.y, no.w, no.h, 10, noHover ? COLORS.buttonHover : COLORS.button);
+      strokeRoundedRect(no.x, no.y, no.w, no.h, 10, COLORS.bad, 2);
+      drawText(no.label, no.x + no.w / 2, no.y + 12, 26, COLORS.text, "center");
+    }
+
+    function draw() {
+      ctx.fillStyle = COLORS.bg;
+      ctx.fillRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
+
+      drawPanel();
+      drawHangman();
+      drawConfetti();
+
+      const infoX = 520;
+      drawText("HANGMAN", infoX, 45, 54, COLORS.text);
+      drawText(`Category: ${game.category.charAt(0).toUpperCase()}${game.category.slice(1)}`, infoX, 105, 32, COLORS.accent);
+      drawText(`Wins: ${game.wins}    Losses: ${game.losses}`, infoX, 145, 32, COLORS.text);
+      drawText(displayWord(), infoX, 225, 42, COLORS.text);
+
+      drawUsedLetters();
+      drawButtons();
+      drawText(game.lastFeedback, 70, 560, 26, game.lastFeedbackColor);
+      drawText("Type or click letters to guess | Use buttons for New, Reset, and Quit", 70, 602, 15, COLORS.muted);
+      drawWinDialog();
+      drawConfirmationDialog();
+
+      if (game.status === "quit") {
+        ctx.fillStyle = "rgba(0,0,0,0.6)";
+        ctx.fillRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
+        drawText("SESSION CLOSED", SCREEN_WIDTH / 2, 260, 58, COLORS.text, "center");
+        drawText("Refresh page to start again", SCREEN_WIDTH / 2, 335, 32, COLORS.muted, "center");
+      }
+    }
+
+    canvas.addEventListener("mousemove", (e) => {
+      const rect = canvas.getBoundingClientRect();
+      const sx = canvas.width / rect.width;
+      const sy = canvas.height / rect.height;
+      game.mouseX = (e.clientX - rect.left) * sx;
+      game.mouseY = (e.clientY - rect.top) * sy;
+    });
+
+    canvas.addEventListener("mouseleave", () => {
+      game.mouseX = -1;
+      game.mouseY = -1;
+    });
+
+    canvas.addEventListener("click", (e) => {
+      const rect = canvas.getBoundingClientRect();
+      const sx = canvas.width / rect.width;
+      const sy = canvas.height / rect.height;
+      const x = (e.clientX - rect.left) * sx;
+      const y = (e.clientY - rect.top) * sy;
+
+      if (game.status === "quit") return;
+
+      if (game.confirmAction) {
+        handleConfirmationClick(x, y);
+        return;
+      }
+
+      if (game.status === "won") {
+        if (pointInRect(x, y, game.winPlayAgainButton)) newRound();
+        return;
+      }
+
+      if (handleButtonClick(x, y)) return;
+      handleLetterClick(x, y);
+    });
+
+    window.addEventListener("keydown", (e) => {
+      if (game.status === "won" || game.status === "quit" || game.confirmAction) return;
+      const letter = e.key.toLowerCase();
+      if (letter.length === 1 && letter >= "a" && letter <= "z") {
+        guessLetter(letter);
+      }
+    });
+
+    refillWordPool();
+    newRound();
+    let lastTs = performance.now();
+
+    function loop(ts) {
+      const dt = Math.min((ts - lastTs) / 1000, 0.05);
+      lastTs = ts;
+      update(dt);
+      draw();
+      requestAnimationFrame(loop);
+    }
+
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>
